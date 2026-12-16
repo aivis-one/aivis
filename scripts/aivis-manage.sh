@@ -2165,7 +2165,7 @@ NGINX_FILES
 }
 
 # ==============================================================================
-# COMPANY SITE (the apex, /, row 32)
+# COMPANY SITE (the apex, /)
 # ==============================================================================
 #
 # The static site is built from landing/ in the checkout and copied to

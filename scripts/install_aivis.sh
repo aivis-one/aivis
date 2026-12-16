@@ -1417,7 +1417,8 @@ rm -f /etc/nginx/sites-enabled/default
 section "SSL Certificates"
 
 # --cert-name pins the lineage to the API host's name. A box installed before
-# row 32 holds a lineage of that name that also covers app.<domain>; with the
+# the cabinet moved from app.<domain> to /app/ holds a lineage of that name
+# that also covers app.<domain>; with the
 # name given, certbot REPLACES that domain list with this one instead of
 # stopping on the mismatch (--non-interactive), so the old host leaves the
 # certificate. A fresh box simply gets a lineage of that name.
