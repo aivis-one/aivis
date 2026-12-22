@@ -4,7 +4,7 @@
    typography, scrollbar, container measure and keyboard focus.
    ============================================================ */
 
-/* === The design system, in the order its INDEX gives ===
+/* === The design system: fonts, day tokens, night tokens, components ===
    styles/ds/ holds verbatim copies of the design system's files (held to
    styles/ds/SOURCE.sha256 by checks/ds_copies.py), except fonts.css, whose urls
    point at /fonts/ where the build serves the same woff2 files. */

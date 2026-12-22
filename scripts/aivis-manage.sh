@@ -2040,7 +2040,7 @@ NGINX_API
 #           KEPT (frontend/nginx.conf serves it under /app/ itself);
 #   /login  a redirect into the cabinet, the address the site's button uses;
 #   /       whatever lies under SITE_ROOT. The company site is published
-#           from Cloudflare and nothing here writes SITE_ROOT; a release an
+#           from Cloudflare and nothing here publishes into SITE_ROOT; a release an
 #           earlier version of this script published there stays served --
 #           the way back while it stands.
 # The site locations carry the rules that release was published with:
@@ -2090,7 +2090,7 @@ server {
         return 301 /ru/;
     }
 
-    # /assets/*: fingerprinted files
+    # /assets/*: cached for a year
     location ^~ /assets/ {
         include __SITE_HEADERS__;
         add_header Cache-Control "public, max-age=31536000, immutable" always;

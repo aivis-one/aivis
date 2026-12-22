@@ -528,7 +528,7 @@ where it is missing.
 step, once.** The run executes the copy of the script it started with: the backend and the cabinet are
 built and started, then it prints `The legal pages do not build ...` and `Company site not deployed`
 and stops without recording the deployed commit. The published release is not touched. Run
-`aivis update` again (a full cycle; `--frontend-only` refuses while `backend/` differs from what runs): the
+`aivis update` again (a full cycle; `--frontend-only` refuses, because the recorded deployed commit is still the old one and `backend/` differs from it): the
 new script has no site step.
 
 The single most important thing to know once you are past that: **a plain `aivis update` takes the
