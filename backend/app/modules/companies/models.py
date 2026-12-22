@@ -59,8 +59,7 @@
 #     outside the platform.
 #   - Added shares_per_option (Integer NOT NULL): denomination ratio.
 #     total_supply = total_shares / shares_per_option. Changes only on a
-#     split (future scope -- new Pool, migration purchases, see
-#     AIVIS-Share-Pool-Refactor.md section 4).
+#     split (future scope -- new Pool, migration purchases).
 #   - Price still lives here (NOT on OptionPool): price changes more often
 #     than the pool is restructured, and a re-valuation should not require
 #     a new pool.

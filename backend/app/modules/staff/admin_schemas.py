@@ -44,8 +44,8 @@
 #   paginated, already the address StaffDashboardView's "KYC queue"
 #   stat card links to (see the comment on goKyc() there). Keeping an
 #   un-paginated SELECT around for a caller that does not exist was
-#   the tracked debt TD-KYC-QUEUE-ENDPOINT
-#   (AIVIS-Refactor-Investor-Market-And-Staff.md); this pass closes it
+#   the tracked debt TD-KYC-QUEUE-ENDPOINT;
+#   this pass closes it
 #   by deleting the dead surface rather than paginating it.
 # =============================================================================
 
