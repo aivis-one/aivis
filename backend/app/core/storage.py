@@ -5,9 +5,9 @@
 # Thin async wrapper around aiobotocore for the S3-compatible object
 # storage (RustFS since H32 P-120; MinIO before it). Business code
 # never imports aiobotocore directly -- it goes
-# through this module. See AIVIS-Refactor-Company-Docs.md §2.
+# through this module.
 #
-# PUBLIC API (per spec §2.1):
+# PUBLIC API:
 #   upload_object(key, data, content_type) -> str
 #   delete_object(key) -> None
 #   generate_presigned_url(key, ttl_seconds) -> str

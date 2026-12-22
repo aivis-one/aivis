@@ -1,5 +1,5 @@
 /* AIVIS design system -- tokens, light theme (the default).
-   One source for the site (landing/) and the cabinets (frontend/src/). Primitives are literals,
+   One source for the site and the cabinets (frontend/src/). Primitives are literals,
    every role token aliases one primitive or states one literal. The night values are in
    tokens-dark.css and re-bind the same names. Layout rules use logical properties
    (margin-inline, padding-block, inset-inline-start, text-align: start) so right-to-left

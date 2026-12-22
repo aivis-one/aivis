@@ -3,8 +3,8 @@
 
    Every other token comes from the design system, linked in global.css:
    styles/ds/tokens.css (day), styles/ds/tokens-dark.css (night). Those files
-   are verbatim copies of design-system/tokens/ (the frontend image is built
-   from frontend/ alone); a change to a token is made in design-system/ first.
+   are verbatim copies of the design system's token files; a change to a token
+   is made in the design system first and exported here.
 
    The cabinet holds no token of its own now: the floating call-to-action strip
    that read the tab bar's height is the frame's action strip (K25), which takes

@@ -53,7 +53,7 @@ CHECKS = [
     ("nginx headers", "every frontend nginx response keeps the security headers",
      nginx_headers),
     ("deploy addresses", "no deployment address in the product's code", deploy_addresses),
-    ("ds copies", "the design system's copies under frontend/ equal their source", ds_copies),
+    ("ds copies", "the design system's copies under frontend/ equal their manifest", ds_copies),
 ]
 
 

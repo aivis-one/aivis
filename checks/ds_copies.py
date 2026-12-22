@@ -1,46 +1,46 @@
-"""The design system's files copied into frontend/ stay equal to their source.
+"""The design system's files copied into frontend/ stay equal to their manifest.
 
 WHY THIS EXISTS. The cabinet serves the design system from copies under
-frontend/ (the build cannot read outside it). A copy that is edited, or that is
-left behind when the system changes, is a second source of truth that nothing
-notices. This check holds every copy byte-equal to its source, so a change to
-the system is carried over in the same commit or the gate refuses.
+frontend/; the system itself is not in this repository. A copy that is edited
+here is a second source of truth that nothing notices. The manifest
+frontend/src/styles/ds/SOURCE.sha256 states what each copy must be, one line
+`<sha256>  <path>` per copy, so a change to the system arrives as copies and
+manifest in one commit or the gate refuses.
+
+WHO WRITES THE MANIFEST: the design system's own export, never a hand. A copy
+is changed by changing the system and exporting it again.
 
 WHAT IT ASSERTS:
-  1. design-system/tokens/tokens.css, tokens-dark.css and
-     components/components.css equal frontend/src/styles/ds/ of the same name;
-  2. design-system/components/icons/icons.svg equals
-     frontend/src/assets/icons/ds-icons.svg;
-  3. every design-system/fonts/*.woff2 equals frontend/public/fonts/ of the
-     same name, and no woff2 sits in frontend/public/fonts without a source;
-  4. design-system/fonts/fonts.css equals frontend/src/styles/ds/fonts.css
-     once its `url('./<file>')` is rewritten to `url('/fonts/<file>')`.
+  1. the manifest is there, holds lines, and every line is well formed;
+  2. it lists frontend/src/styles/ds/{tokens,tokens-dark,components,fonts}.css,
+     frontend/src/assets/icons/ds-icons.svg and every
+     frontend/public/fonts/*.woff2, and nothing else;
+  3. every listed file is there and has the listed sha256;
+  4. every font that fonts.css names under /fonts/ is there.
+
+WHAT IT CANNOT SEE: a change in the system that was never exported.
 
 STANDARD LIBRARY ONLY.
 """
 from __future__ import annotations
 
 import glob
+import hashlib
 import os
 import re
 import shutil
 import tempfile
 
-SYSTEM = "design-system"
-FONTS_SRC = os.path.join(SYSTEM, "fonts")
-FONTS_DST = os.path.join("frontend", "public", "fonts")
-FONTS_CSS_SRC = os.path.join(FONTS_SRC, "fonts.css")
-FONTS_CSS_DST = os.path.join("frontend", "src", "styles", "ds", "fonts.css")
-
-PAIRS = [
-    (os.path.join(SYSTEM, "tokens", "tokens.css"),
-     os.path.join("frontend", "src", "styles", "ds", "tokens.css")),
-    (os.path.join(SYSTEM, "tokens", "tokens-dark.css"),
-     os.path.join("frontend", "src", "styles", "ds", "tokens-dark.css")),
-    (os.path.join(SYSTEM, "components", "components.css"),
-     os.path.join("frontend", "src", "styles", "ds", "components.css")),
-    (os.path.join(SYSTEM, "components", "icons", "icons.svg"),
-     os.path.join("frontend", "src", "assets", "icons", "ds-icons.svg")),
+STYLES = "frontend/src/styles/ds"
+FONTS = "frontend/public/fonts"
+MANIFEST = STYLES + "/SOURCE.sha256"
+FONTS_CSS = STYLES + "/fonts.css"
+FIXED = [
+    STYLES + "/tokens.css",
+    STYLES + "/tokens-dark.css",
+    STYLES + "/components.css",
+    FONTS_CSS,
+    "frontend/src/assets/icons/ds-icons.svg",
 ]
 
 
@@ -52,56 +52,51 @@ def _read(root: str, path: str) -> bytes | None:
         return None
 
 
-def _woff2(root: str, folder: str) -> list[str]:
-    return sorted(os.path.basename(p) for p in glob.glob(os.path.join(root, folder, "*.woff2")))
+def _fonts(root: str) -> list[str]:
+    return sorted(FONTS + "/" + os.path.basename(p)
+                  for p in glob.glob(os.path.join(root, FONTS, "*.woff2")))
 
 
 def run(root: str) -> tuple[bool, list[str]]:
-    ok = True
     lines: list[str] = []
-    pairs = list(PAIRS)
-    names = _woff2(root, FONTS_SRC)
-    for name in names:
-        pairs.append((os.path.join(FONTS_SRC, name), os.path.join(FONTS_DST, name)))
-    for src, dst in pairs:
-        a, b = _read(root, src), _read(root, dst)
-        if a is None:
-            ok = False
-            lines.append("source missing: %s" % src)
-        elif b is None:
-            ok = False
-            lines.append("copy missing: %s (source %s)" % (dst, src))
-        elif a != b:
-            ok = False
-            lines.append("copy differs from its source: %s <> %s" % (dst, src))
-    for name in sorted(set(_woff2(root, FONTS_DST)) - set(names)):
-        ok = False
-        lines.append("font copy with no source: %s" % os.path.join(FONTS_DST, name))
-    lines.insert(0, "files compared byte for byte        : %d (%d fonts)" % (len(pairs), len(names)))
+    raw = _read(root, MANIFEST)
+    if raw is None:
+        return False, ["manifest missing: %s" % MANIFEST]
 
-    css_src, css_dst = _read(root, FONTS_CSS_SRC), _read(root, FONTS_CSS_DST)
-    if css_src is None or css_dst is None:
-        ok = False
-        lines.append("fonts.css or its copy is missing")
-    else:
-        rewritten = re.sub(rb"url\((['\"]?)\./([^'\")]+)\1\)", rb"url(\1/fonts/\2\1)", css_src)
-        if rewritten == css_src:
-            ok = False
-            lines.append("fonts.css: no `./<file>` url to rewrite -- the check has nothing to compare")
-        elif rewritten != css_dst:
-            ok = False
-            lines.append("fonts.css copy differs from its source after the url rewrite")
+    listed: dict[str, str] = {}
+    for number, line in enumerate(raw.decode("utf-8", "replace").splitlines(), 1):
+        match = re.fullmatch(r"([0-9a-f]{64})  (\S+)", line)
+        if match is None:
+            lines.append("manifest line %d is not `<sha256>  <path>`" % number)
+        elif match.group(2) in listed:
+            lines.append("manifest lists a path twice: %s" % match.group(2))
         else:
-            lines.append("fonts.css equals its copy after `./<file>` -> `/fonts/<file>`")
+            listed[match.group(2)] = match.group(1)
+    if not listed:
+        return False, lines + ["manifest lists nothing: %s" % MANIFEST]
+
+    fonts = _fonts(root)
+    for path in sorted(set(FIXED + fonts) - set(listed)):
+        lines.append("copy not listed in the manifest: %s" % path)
+    for path, digest in sorted(listed.items()):
+        data = _read(root, path)
+        if path not in FIXED and not re.fullmatch(re.escape(FONTS) + r"/[^/]+\.woff2", path):
+            lines.append("manifest lists a file that is not a design-system copy: %s" % path)
+        elif data is None:
+            lines.append("copy missing: %s" % path)
+        elif hashlib.sha256(data).hexdigest() != digest:
+            lines.append("copy differs from the manifest: %s" % path)
+
+    named = re.findall(rb"url\(['\"]?/fonts/([^'\")]+)", _read(root, FONTS_CSS) or b"")
+    if not named:
+        lines.append("fonts.css names no font under /fonts/ -- the check has nothing to compare")
+    for name in sorted({n.decode("utf-8", "replace") for n in named}):
+        if FONTS + "/" + name not in fonts:
+            lines.append("fonts.css names a font that is not there: %s/%s" % (FONTS, name))
+
+    ok = not lines
+    lines.insert(0, "copies held to the manifest       : %d (%d fonts)" % (len(listed), len(fonts)))
     return ok, lines
-
-
-def _flip(path: str) -> None:
-    with open(path, "rb") as handle:
-        data = bytearray(handle.read())
-    data[len(data) // 2] ^= 1
-    with open(path, "wb") as handle:
-        handle.write(bytes(data))
 
 
 def selftest(root: str) -> list[str]:
@@ -114,10 +109,7 @@ def selftest(root: str) -> list[str]:
     # temp folder is not used.
     base = tempfile.mkdtemp(prefix="ds-copies-", dir=os.path.dirname(os.path.abspath(__file__)))
     try:
-        files = [p for pair in PAIRS for p in pair] + [FONTS_CSS_SRC, FONTS_CSS_DST]
-        for name in _woff2(root, FONTS_SRC):
-            files += [os.path.join(FONTS_SRC, name), os.path.join(FONTS_DST, name)]
-        for path in files:
+        for path in [MANIFEST] + FIXED + _fonts(root):
             dst = os.path.join(base, path)
             os.makedirs(os.path.dirname(dst), exist_ok=True)
             shutil.copyfile(os.path.join(root, path), dst)
@@ -125,31 +117,54 @@ def selftest(root: str) -> list[str]:
         assert clean, "the untouched fixture already fails"
         out.append("  an untouched copy passes")
 
-        font = _woff2(root, FONTS_DST)[0]
-        for what, path in (
-            ("a one-byte change in the tokens copy", PAIRS[0][1]),
-            ("a one-byte change in the icons copy", PAIRS[3][1]),
-            ("a one-byte change in a font copy", os.path.join(FONTS_DST, font)),
-            ("a one-byte change in the fonts.css copy", FONTS_CSS_DST),
-        ):
+        def plant(path: str, data: bytes | None, what: str) -> None:
             target = os.path.join(base, path)
-            with open(target, "rb") as handle:
-                before = handle.read()
-            _flip(target)
-            with open(target, "rb") as handle:
-                assert handle.read() != before, "the plant did not change the file"
+            before = _read(base, path)
+            assert data != before, "the plant did not change the file: " + what
+            if data is None:
+                os.remove(target)
+            else:
+                with open(target, "wb") as handle:
+                    handle.write(data)
             bad, _ = run(base)
             assert not bad, "the check accepted " + what
             out.append("  refuses " + what)
-            with open(target, "wb") as handle:
-                handle.write(before)
+            if before is None:
+                os.remove(target)
+            else:
+                with open(target, "wb") as handle:
+                    handle.write(before)
             again, _ = run(base)
-            assert again, "the restored fixture fails"
+            assert again, "the restored fixture fails after " + what
 
-        os.remove(os.path.join(base, FONTS_DST, font))
+        def flipped(path: str) -> bytes:
+            data = bytearray(_read(base, path) or b"")
+            data[len(data) // 2] ^= 1
+            return bytes(data)
+
+        def without(path: str) -> bytes:
+            text = _read(base, MANIFEST) or b""
+            return b"".join(line for line in text.splitlines(True)
+                            if not line.rstrip().endswith(("  " + path).encode("utf-8")))
+
+        font = _fonts(root)[0]
+        for path in FIXED + [font]:
+            plant(path, flipped(path), "a one-byte change in " + path)
+        plant(font, None, "a missing font copy")
+        plant(FIXED[0], None, "a missing stylesheet copy")
+        plant(FONTS + "/unlisted.woff2", b"font", "a font the manifest does not list")
+        plant(MANIFEST, without(FIXED[0]), "a copy dropped from the manifest")
+        plant(MANIFEST, None, "a missing manifest")
+        plant(MANIFEST, b"", "an empty manifest")
+        plant(MANIFEST, (_read(base, MANIFEST) or b"") + b"not a line\n", "a malformed manifest line")
+
+        # A font removed together with its line: only fonts.css still names it.
+        os.remove(os.path.join(base, font))
+        with open(os.path.join(base, MANIFEST), "wb") as handle:
+            handle.write(without(font))
         bad, _ = run(base)
-        assert not bad, "the check accepted a missing font copy"
-        out.append("  refuses a missing font copy")
+        assert not bad, "the check accepted a font removed with its manifest line"
+        out.append("  refuses a font removed with its manifest line")
     finally:
         shutil.rmtree(base, ignore_errors=True)
     return out

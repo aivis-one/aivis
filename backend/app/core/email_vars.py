@@ -13,7 +13,7 @@
 #                  the site's host when it is not set)
 #   cabinet_url    the cabinet's address (FRONTEND_BASE_URL)
 #   site_url       the public site's origin
-#   logo_url       the letter's logo, a PNG the site build publishes at
+#   logo_url       the letter's logo, a PNG the company site publishes at
 #                  /email/logo.png
 #
 # The language of a letter is decided by the builder from the person's own

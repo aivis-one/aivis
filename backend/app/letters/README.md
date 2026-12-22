@@ -5,8 +5,8 @@ AIVIS builds every e-mail letter itself and hands it to comms whole, in the
 sends exactly that (comms >= 3.12.0 with the block). The builder is
 `__init__.py` beside this file; it is the only place a letter is made.
 
-The layouts are tables with inline CSS, the literal colours of
-`design-system/tokens/tokens-resolved.json` (light only), width 600, a font
+The layouts are tables with inline CSS, the literal colours of the design
+system's light theme, width 600, a font
 stack that falls back to Segoe UI, Roboto and Arial, and the logo as a PNG at
 `{logo_url}` (the site publishes it at `/email/logo.png`).
 

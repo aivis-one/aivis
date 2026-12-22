@@ -54,7 +54,7 @@
 #   - UpdateCompanyRequest: NO total_supply / shares_per_option here.
 #     A change in total_supply is a pool-level operation (PATCH
 #     /staff/companies/{id}/pool). A change in shares_per_option is a
-#     split (future scope, see AIVIS-Share-Pool-Refactor.md §4).
+#     split (future scope: a new Pool and migration purchases).
 #     Allowing scalar updates here would break the invariant
 #     `pool.equity_percent = pool.total_options / company.total_supply`.
 #   - CompanyResponse / PublicCompanyResponse: +total_supply,

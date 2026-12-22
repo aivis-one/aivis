@@ -10,7 +10,7 @@
 - `AIVIS-Financial-System.md` — финансовая логика
 - `AIVIS-State-Machines.md` — переходы статусов
 - `AIVIS-Installment.md` — механика рассрочки
-- `AIVIS-Share-Pool-Refactor.md` — TD-071 / Sprint 4.3 + 4.4 (✅ closed, deployed `b539ee8`)
+- `R1 §n` и `R2 §n` в комментариях — разделы двух завершённых спецификаций рефакторинга; в репозитории их больше нет, они остались в истории git.
 
 ---
 
@@ -1225,8 +1225,6 @@ backend/tests/
 - `available_packages` для продукта вычисляется динамически: `floor((pool.total_options − SUM(active Purchase.units of pool's company including gifts)) / package_size)`.
 - `execute_purchase()` валидирует `pool_remaining >= product.package_size` перед списанием.
 - Gift overflow: при недостатке пула gift-units «протекают» в owner supply (отрицательный pool_remaining допустим, спецификация §3.7).
-
-**Детальная спецификация, миграция, диффы кода и тестов, acceptance criteria:** `AIVIS-Share-Pool-Refactor.md` (v2.4).
 
 **Реализация — батчи:**
 - B0 (миграция 0027 + модели) — deployed
@@ -3572,7 +3570,7 @@ Auth-flow download endpoint делает 302 на presigned MinIO URL. Если 
 | TD-068 | `docker-compose.yml`, `backend/tests/conftest.py` | Нет изолированной тестовой БД: тесты гоняются по тому же `postgres` сервису что и приложение. Нужен `test-postgres` service + `TEST_DATABASE_URL`. Снимет TD-067 и вернёт тестам нормальные fixtures-scoped cleanups | Before Scale | ⬜ |
 | TD-069 | `backend/tests/test_dashboard.py::test_certificate_email` | Исходный мок был на `aiosmtplib.send` — `core/email.py` реально ходит Mailgun primary, SMTP только как fallback. Тест случайно проходил только потому что Mailgun placeholder-key давал ошибку и падало в SMTP, который мок ловил. Фикс: мок на `send_certificate_email` router-level. Настоящий долг — явный sender-contract (protocol), mock на который не ломается от ротации primary/fallback | Backlog | ⬜ |
 | TD-070 | `backend/app/modules/documents/service.py` | `list_documents_for_role` делает два запроса (candidates + distinct types) чтобы отличить "юзер в миноритарной локали" от "платформа сломана". Можно сократить до одного запроса с `GROUP BY type` + агрегатом по наличию en/user_lang, но читаемость пострадает. Приемлемо при <20 типов | Backlog | ⬜ |
-| TD-071 | `companies/models.py`, `products/models.py`, `purchases/service.py`, `processors/base.py`, `tests/` | ~~**Share Pool & Product Inventory refactor.** `Product.units` ошибочно трактуется как «инвентарь пакета», `sold_units = COUNT(Purchase)` не отражает акции~~ → Реализован полностью в Sprint 4.3 + 4.4: новая модель `OptionPool`, `Product.package_size`, `available_packages` через pool. Code review hardening (Sprint 4.4): `POOL_STATUS_ACTIVE` централизован, dead copies в purchases/service удалены, ORM mutation antipattern заменён explicit constructor, schema cleanup (no defaults on populated fields). 362/362 тестов зелёные. Детальная спецификация — `AIVIS-Share-Pool-Refactor.md` (v2.4) | Sprint 4.3 + 4.4 | ✅ Sprint 4.4 |
+| TD-071 | `companies/models.py`, `products/models.py`, `purchases/service.py`, `processors/base.py`, `tests/` | ~~**Share Pool & Product Inventory refactor.** `Product.units` ошибочно трактуется как «инвентарь пакета», `sold_units = COUNT(Purchase)` не отражает акции~~ → Реализован полностью в Sprint 4.3 + 4.4: новая модель `OptionPool`, `Product.package_size`, `available_packages` через pool. Code review hardening (Sprint 4.4): `POOL_STATUS_ACTIVE` централизован, dead copies в purchases/service удалены, ORM mutation antipattern заменён explicit constructor, schema cleanup (no defaults on populated fields). 362/362 тестов зелёные. | Sprint 4.3 + 4.4 | ✅ Sprint 4.4 |
 | TD-072 | `withdrawals/service.py` | 🔴 **Sign error в transaction log.** `reject_withdrawal` и `fail_withdrawal` пишут `amount_cents=-withdrawal.amount_cents` в `record_transaction`, тогда как ledger пишется с `+amount_cents` (compensation credit). История транзакций показывает -2X для rejected withdrawal вместо 0 (CREATED -X + REJECTED -X). Реальный баланс корректен (ledger source of truth), но отображаемая история ломает доверие пользователя. Фикс: `amount_cents=withdrawal.amount_cents` в обоих местах (lines 348, 493). Code review CRITICAL. | Before Prod | ⬜ |
 | TD-073 | `transactions/constants.py`, `withdrawals/service.py`, `payments/reversal.py` | Sign convention в `TransactionType` inconsistent. Проаудитить все `record_transaction` вызовы и зафиксировать конвенцию `positive=in / negative=out` в комментариях к каждому enum-значению. Также проверить `WITHDRAWAL_COMPLETED` — может быть избыточная transaction (после CREATED ledger движения нет, только статус-переход — тогда транзакция дублирует знак или должна иметь `amount=0`). После фикса TD-072 — связанная задача. | Before Prod | ⬜ |
 | TD-074 | `withdrawals/router.py`, `auth/router.py` | Rate limiting + docstring rectification. (1) `POST /withdrawals` — нет slowapi guard (уникальный индекс `uq_withdrawals_user_active` ограничивает одним активным выводом, но каждый запрос бьёт в БД advisory lock + balance query). Добавить `check_rate_limit("withdrawal_create:{user.id}")`. (2) `/verify-email/resend` docstring: «1 per 60s» vs реализация 5/60s (auth default). Либо добавить отдельный конфиг `resend_rate_limit_max_requests=1`, либо синхронизировать docstring. | Before Prod | ⬜ |

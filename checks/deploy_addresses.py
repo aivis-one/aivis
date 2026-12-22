@@ -371,8 +371,8 @@ def selftest(root: str) -> list[str]:
          False, "the domain in a local file nothing ignores")
     case(put("frontend/README.md", "Served at https://aivis.one/app/\n"),
          True, "the domain in a document (excluded: *.md)")
-    case(put("landing/site/index.html", "<a href='https://aivis.one/'>\n"),
-         True, "the domain in landing/ (not a root)")
+    case(put("site/index.html", "<a href='https://aivis.one/'>\n"),
+         True, "the domain in a folder that is not a root")
     case(put("frontend/src/a.ts", "// AIVIS.ONE Frontend -- header\nconst T = 'AIVIS.ONE'\n"),
          True, "the brand in capitals")
 

@@ -3,7 +3,7 @@
 // =============================================================================
 //
 // Each export is a component that draws one key of
-// design-system/components/icons/icons.json as <svg><use href="#i-key"/></svg>;
+// the design system's icon set as <svg><use href="#i-key"/></svg>;
 // the sprite (src/assets/icons/ds-icons.svg) is put into the document once by
 // main.ts. The exports keep the names and the `size` prop of the lucide icons
 // they replace, so a screen that passes an icon as a component keeps working.

@@ -26,9 +26,10 @@ COMPOSE_DIR="$INSTALL_BASE/repo"
 # what is on disk, never what is running. See update_product.
 DEPLOYED_COMMIT_FILE="$INSTALL_BASE/deployed-commit"
 
-# The static company site (the apex, /): where nginx serves it from, and the
-# generated include that carries its response headers. Constants of the
-# product like INSTALL_BASE, not per-server facts. See "COMPANY SITE" below.
+# The company site (the apex, /) is published from Cloudflare, not from this
+# server. These are the folder nginx serves at / and the include with that
+# site's response headers, as a release published on this server left them.
+# Constants of the product like INSTALL_BASE, not per-server facts.
 SITE_ROOT="/var/www/aivis-site"
 SITE_HEADERS_SNIPPET="/etc/nginx/snippets/aivis-site-headers.conf"
 
@@ -256,7 +257,7 @@ case_status() {
     if curl -sf --max-time 5 "https://${FRONTEND_DOMAIN}/" > /dev/null 2>&1; then
         echo -e "${GREEN}✓ https://${FRONTEND_DOMAIN}/ (company site) OK${NC}"
     else
-        echo -e "${YELLOW}⚠ https://${FRONTEND_DOMAIN}/ not available (site not published yet)${NC}"
+        echo -e "${YELLOW}⚠ https://${FRONTEND_DOMAIN}/ not available (the company site is published from Cloudflare, not from this server)${NC}"
     fi
     if curl -sf --max-time 5 "https://${FRONTEND_DOMAIN}/app/" > /dev/null 2>&1; then
         echo -e "${GREEN}✓ https://${FRONTEND_DOMAIN}/app/ (cabinet) OK${NC}"
@@ -1543,14 +1544,6 @@ update_product() {
         return 1
     fi
 
-    # The company site (the apex, /) ships with the frontend and on a
-    # --frontend-only run too: it is front-end content.
-    echo ""
-    case_site deploy || {
-        echo -e "${RED}✗ Company site not deployed (see above)${NC}"
-        return 1
-    }
-
     # Final health check.
     echo ""
     sleep 3
@@ -2046,19 +2039,22 @@ NGINX_API
 #   /app/   the cabinet -- proxied to the frontend container with the prefix
 #           KEPT (frontend/nginx.conf serves it under /app/ itself);
 #   /login  a redirect into the cabinet, the address the site's button uses;
-#   /       the static company site, built from landing/ and copied to
-#           SITE_ROOT by `aivis site publish`.
-# The site's own Cloudflare Pages rules are reproduced here:
-#   _headers  -> the generated include SITE_HEADERS_SNIPPET (every site
-#                response; the cabinet sends its own CSP from the container);
-#                the two other rules of that file are written out below;
-#   _redirects -> `location = /ru`.
+#   /       whatever lies under SITE_ROOT. The company site is published
+#           from Cloudflare and nothing here publishes into SITE_ROOT; a release an
+#           earlier version of this script published there stays served --
+#           the way back while it stands.
+# The site locations carry the rules that release was published with:
+#   SITE_HEADERS_SNIPPET, its response headers (every site response; the
+#     cabinet sends its own CSP from the container). Included by a mask
+#     (`...con[f]`): nginx accepts a mask that matches no file, and refuses a
+#     missing plain file -- the state of a server where nothing was published;
+#   Cache-Control for /assets/, X-Robots-Tag for /invest/, `location = /ru`.
 # An `add_header` inside a location drops every inherited one, so no header
 # sits at server level: each site location includes the snippet itself.
 # Cloudflare stays in front as a proxy (SSL mode "full"): this block is the
 # origin, and certbot adds its TLS server block to the rendered file.
 render_nginx_frontend() {
-    sed "s/__FRONTEND_DOMAIN__/${FRONTEND_DOMAIN}/g; s/__FRONTEND_PORT__/${FRONTEND_PORT}/g; s#__SITE_ROOT__#${SITE_ROOT}#g; s#__SITE_HEADERS__#${SITE_HEADERS_SNIPPET}#g" << 'NGINX_FRONTEND'
+    sed "s/__FRONTEND_DOMAIN__/${FRONTEND_DOMAIN}/g; s/__FRONTEND_PORT__/${FRONTEND_PORT}/g; s#__SITE_ROOT__#${SITE_ROOT}#g; s#__SITE_HEADERS__#${SITE_HEADERS_SNIPPET%f}[f]#g" << 'NGINX_FRONTEND'
 server {
     listen 80;
     server_name __FRONTEND_DOMAIN__;
@@ -2094,14 +2090,14 @@ server {
         return 301 /ru/;
     }
 
-    # _headers: /assets/*
+    # /assets/*: cached for a year
     location ^~ /assets/ {
         include __SITE_HEADERS__;
         add_header Cache-Control "public, max-age=31536000, immutable" always;
         try_files $uri =404;
     }
 
-    # _headers: /invest/* and /ru/invest/* -- never indexed, never followed
+    # /invest/* and /ru/invest/* -- never indexed, never followed
     location ~ ^(/ru)?/invest/ {
         include __SITE_HEADERS__;
         add_header X-Robots-Tag "noindex, nofollow" always;
@@ -2168,193 +2164,13 @@ NGINX_FILES
 # COMPANY SITE (the apex, /)
 # ==============================================================================
 #
-# The static site is built from landing/ in the checkout and copied to
-# SITE_ROOT, which the apex's nginx block serves. Two steps, so that the
-# install can run them before nginx has any site block:
-#   build    python3 only, standard library: the site, then the four courses
-#            (landing/README.md "Build"). The legal pages are NOT written
-#            into the checkout: landing/legal/out/ is tracked and the site
-#            build reads it. They are rebuilt into a temporary folder and
-#            compared with out/; a difference REFUSES the build.
-#   publish  copies landing/site/dist to SITE_ROOT (without the Pages control
-#            files, which are not content) into a release folder, writes
-#            SITE_HEADERS_SNIPPET from dist/_headers, tests nginx, and flips
-#            the SITE_ROOT symlink atomically.
-# `aivis update` runs both on every cycle, --frontend-only included, then
-# reloads nginx: the CSP lists a hash for every inline block, so a new page
-# build needs the new snippet in the same moment.
-site_build() {
-    local landing="$COMPOSE_DIR/landing" legal_tmp
-    if ! command -v python3 > /dev/null 2>&1; then
-        echo -e "${RED}✗ python3 is not installed -- the site cannot be built${NC}" >&2
-        return 1
-    fi
-    # The legal pages are not written into the checkout (landing/legal/out/ is
-    # tracked), but a legal source committed without its out/ would ship old
-    # pages silently: rebuild into a temporary folder and refuse on a difference.
-    legal_tmp=$(mktemp -d) || return 1
-    if ! (cd "$landing/legal" && python3 build.py --out "$legal_tmp" > /dev/null 2>&1); then
-        rm -rf "$legal_tmp"
-        echo -e "${RED}✗ The legal pages do not build from their sources (cd landing/legal && python3 build.py) -- nothing was published${NC}" >&2
-        return 1
-    fi
-    if ! diff -r "$legal_tmp" "$landing/legal/out" > /dev/null 2>&1; then
-        rm -rf "$legal_tmp"
-        echo -e "${RED}✗ landing/legal/out is out of date against the legal sources -- rebuild it (cd landing/legal && python3 build.py), commit it, then update again. Nothing was published.${NC}" >&2
-        return 1
-    fi
-    rm -rf "$legal_tmp"
-    echo "Building the company site..."
-    rm -rf "$landing/site/dist"
-    (cd "$landing/site" && python3 scripts/build-site.py \
-        --site content/site.json --content-dir content \
-        --tokens tokens.tokens.json --assets-dir assets --out dist) || {
-        echo -e "${RED}✗ Site build failed${NC}" >&2
-        return 1
-    }
-    (cd "$landing" && python3 courses/build.py) || {
-        echo -e "${RED}✗ Course pages build failed${NC}" >&2
-        return 1
-    }
-    if [ ! -f "$landing/site/dist/index.html" ] || [ ! -f "$landing/site/dist/_headers" ]; then
-        echo -e "${RED}✗ The site build left no index.html or _headers in landing/site/dist${NC}" >&2
-        return 1
-    fi
-    echo -e "${GREEN}✓ Site built: landing/site/dist${NC}"
-}
-
-# dist/_headers -> nginx `add_header` lines, for the `/*` rule only. The other
-# three rules of that file (/assets/*, /invest/*, /ru/invest/*) are written
-# out in render_nginx_frontend; a rule this does not know is REFUSED, so a new
-# path in _headers cannot be dropped silently. A header line it cannot quote
-# safely, or a result without the Content-Security-Policy, is refused as well.
-render_site_headers() {
-    local src="$1" paths
-    paths=$(tr -d '\r' < "$src" | grep -E '^[^[:space:]#]' | paste -sd ' ' -)
-    if [ "$paths" != '/* /assets/* /invest/* /ru/invest/*' ]; then
-        echo "_headers carries rules this script does not reproduce: ${paths}" >&2
-        return 1
-    fi
-    tr -d '\r' < "$src" | awk '
-        /^[^ \t#]/ { inblock = ($0 == "/*"); next }
-        inblock && /^[ \t]+[A-Za-z-]+:/ {
-            line = $0
-            sub(/^[ \t]+/, "", line)
-            name = line; sub(/:.*/, "", name)
-            val = line;  sub(/^[^:]*:[ \t]*/, "", val); sub(/[ \t]+$/, "", val)
-            if (index(val, "\"") || index(val, "$") || index(val, "\\")) bad = 1
-            printf "add_header %s \"%s\" always;\n", name, val
-        }
-        END { exit bad }
-    ' || { echo "a _headers value cannot be written as an nginx string" >&2; return 1; }
-}
-
-# The published tree is a RELEASE folder, and SITE_ROOT is a symlink to the
-# live release (nginx's root points at the symlink). Order: write the new
-# headers snippet and run `nginx -t` on it -- on failure the old snippet is
-# put back and nothing is swapped; then the symlink is flipped atomically
-# (`ln -sfn` to a temporary link, `mv -T` over SITE_ROOT). The previous
-# release stays beside it for rollback; older ones are removed.
-# Puts the headers snippet back as it was before a publish ($1: the saved copy,
-# empty when there was none) and removes the staged release ($2).
-site_publish_undo() {
-    if [ -n "$1" ]; then
-        mv "$1" "$SITE_HEADERS_SNIPPET"
-    else
-        rm -f "$SITE_HEADERS_SNIPPET"
-    fi
-    rm -rf "$2"
-}
-
-site_publish() {
-    local src="$COMPOSE_DIR/landing/site/dist" snippet_tmp snippet_old="" releases rel stamp
-    releases="${SITE_ROOT}-releases"
-    if [ ! -f "$src/index.html" ]; then
-        echo -e "${RED}✗ $src has no index.html -- run: aivis site build${NC}" >&2
-        return 1
-    fi
-    snippet_tmp="${SITE_HEADERS_SNIPPET}.new"
-    mkdir -p "$(dirname "$SITE_HEADERS_SNIPPET")" "$releases" || return 1
-    render_site_headers "$src/_headers" > "$snippet_tmp" || { rm -f "$snippet_tmp"; return 1; }
-    if ! grep -q '^add_header Content-Security-Policy ' "$snippet_tmp"; then
-        rm -f "$snippet_tmp"
-        echo -e "${RED}✗ _headers has no Content-Security-Policy -- refusing to publish a site without it${NC}" >&2
-        return 1
-    fi
-    # 1. Stage the new release next to the old ones; nothing is live yet.
-    #    mktemp -d gives a fresh name even for two publishes in one second, so
-    #    the live release is never the one being staged.
-    stamp=$(date +%Y%m%d%H%M%S)
-    rel=$(mktemp -d "$releases/$stamp-XXXX") || { rm -f "$snippet_tmp"; return 1; }
-    cp -a "$src/." "$rel/" || { rm -rf "$rel"; rm -f "$snippet_tmp"; return 1; }
-    #    After the copy, never before it: cp -a carries dist's own mode onto
-    #    $rel, and build-site.py makes dist with tempfile.mkdtemp (0700), so a
-    #    chmod before the copy is undone and nginx (www-data) gets EACCES --
-    #    403 on / and 404 on every file (the 2026-10-14 install).
-    chmod -R a+rX "$rel" || { rm -rf "$rel"; rm -f "$snippet_tmp"; return 1; }
-    rm -f "$rel/_headers" "$rel/_redirects" "$rel/cloudflare-redirect-rule.txt"
-    # 2. New snippet in place, then nginx -t. Failure: the old snippet comes
-    #    back and the swap does not happen -- the old release stays live.
-    if [ -f "$SITE_HEADERS_SNIPPET" ]; then
-        snippet_old="${SITE_HEADERS_SNIPPET}.old"
-        cp -p "$SITE_HEADERS_SNIPPET" "$snippet_old" || { rm -rf "$rel"; rm -f "$snippet_tmp"; return 1; }
-    fi
-    mv "$snippet_tmp" "$SITE_HEADERS_SNIPPET" || { rm -rf "$rel"; return 1; }
-    # Until a server block includes the snippet nginx -t cannot say anything
-    # about it (the install publishes before it renders the block).
-    if grep -RqsF "$SITE_HEADERS_SNIPPET" "${NGINX_ETC:-/etc/nginx}/sites-enabled" "${NGINX_ETC:-/etc/nginx}/conf.d" 2> /dev/null; then
-        if ! nginx -t > /dev/null 2>&1; then
-            if [ -n "$snippet_old" ]; then
-                mv "$snippet_old" "$SITE_HEADERS_SNIPPET"
-            else
-                rm -f "$SITE_HEADERS_SNIPPET"
-            fi
-            rm -rf "$rel"
-            echo -e "${RED}✗ nginx -t failed with the new headers -- old headers and old site left in place, nothing was swapped${NC}" >&2
-            nginx -t 2>&1 | sed 's/^/    /' >&2
-            return 1
-        fi
-    fi
-    # 3. A SITE_ROOT that is still a real folder (the previous layout) becomes
-    #    the first release; this is the only non-atomic moment, once.
-    if [ -d "$SITE_ROOT" ] && [ ! -L "$SITE_ROOT" ]; then
-        mv "$SITE_ROOT" "$releases/legacy-$stamp" || { site_publish_undo "$snippet_old" "$rel"; return 1; }
-        ln -s "$releases/legacy-$stamp" "$SITE_ROOT" || {
-            mv "$releases/legacy-$stamp" "$SITE_ROOT"
-            site_publish_undo "$snippet_old" "$rel"
-            return 1
-        }
-    fi
-    # 4. The atomic flip. Failure: the old snippet comes back and the staged
-    #    release goes, so the next reload and the next cleanup see the old state.
-    ln -sfn "$rel" "${SITE_ROOT}.tmp-link" && mv -T "${SITE_ROOT}.tmp-link" "$SITE_ROOT" || {
-        rm -f "${SITE_ROOT}.tmp-link"
-        site_publish_undo "$snippet_old" "$rel"
-        echo -e "${RED}✗ Could not switch $SITE_ROOT to the new release -- old headers and old site left in place${NC}" >&2
-        return 1
-    }
-    rm -f "$snippet_old"
-    # 5. Keep the live release and the one before it for rollback; drop older.
-    # shellcheck disable=SC2012
-    ls -1dt "$releases"/*/ 2> /dev/null | tail -n +3 | while read -r old; do rm -rf "$old"; done
-    echo -e "${GREEN}✓ Site published: $SITE_ROOT -> $rel (headers: $SITE_HEADERS_SNIPPET)${NC}"
-}
-
+# The site is published from Cloudflare; this server neither builds nor
+# publishes it. The command stays so that an old habit gets an answer; asked
+# to do something (`aivis site deploy`), it exits non-zero.
 case_site() {
-    case "${1:-}" in
-        build)   site_build ;;
-        publish) site_publish ;;
-        deploy)
-            site_build && site_publish || return 1
-            nginx -t && systemctl reload nginx
-            ;;
-        *)
-            echo "Site commands:"
-            echo "  aivis site build     — Build the company site from landing/ (python3)"
-            echo "  aivis site publish   — Copy the built site to ${SITE_ROOT} and write its nginx headers"
-            echo "  aivis site deploy    — build + publish + nginx test and reload (what 'aivis update' runs)"
-            ;;
-    esac
+    echo "The company site is published from Cloudflare, not from this server."
+    echo "Nothing is built or published here; what lies in ${SITE_ROOT} is left as it is."
+    [ -z "${1:-}" ]
 }
 
 # Writes the requested subset of the three site configs, ensures each has a
@@ -2389,9 +2205,13 @@ case_nginx_render() {
                 echo "Rendered: aivis-api ($API_DOMAIN)"
                 ;;
             frontend)
-                if [ ! -f "$SITE_HEADERS_SNIPPET" ]; then
-                    echo -e "${RED}✗ $SITE_HEADERS_SNIPPET is missing -- run: aivis site build && aivis site publish${NC}"
-                    return 1
+                # The apex block's root: an empty folder on a server where no
+                # site was ever published. What stands there is left alone.
+                if [ ! -e "$SITE_ROOT" ] && [ ! -L "$SITE_ROOT" ]; then
+                    mkdir -p -m 755 "$SITE_ROOT" || {
+                        echo -e "${RED}✗ Could not create $SITE_ROOT -- nginx not reloaded${NC}"
+                        return 1
+                    }
                 fi
                 render_nginx_frontend > /etc/nginx/sites-available/aivis-frontend || {
                     echo -e "${RED}✗ Could not write the aivis-frontend site -- nginx not reloaded${NC}"
@@ -2508,14 +2328,14 @@ case_storage() {
             # Refactor 2 iter 2.3: pass-through to the Python reconcile script.
             # No --all here -- per-company templates are uploaded one company
             # at a time, and a bulk pass would mask single-company errors
-            # behind aggregate stats. See AIVIS-Refactor-Company-Docs.md §4.8.
+            # behind aggregate stats.
             docker compose exec -T app python -m scripts.reconcile_templates "$@"
             ;;
         reconcile-platform-templates)
             shift
             # Refactor 2 iter 2.3: pass-through to the Python reconcile script.
             # No company_id argument -- there is exactly one platform default
-            # series (company_id IS NULL). See AIVIS-Refactor-Company-Docs.md §4.9.
+            # series (company_id IS NULL).
             docker compose exec -T app python -m scripts.reconcile_platform_templates "$@"
             ;;
         ""|help|*)
@@ -2953,7 +2773,7 @@ case "$CMD" in
         echo "  ssl status                                — Show certificate info"
         echo "  nginx reload                              — Test config and reload Nginx"
         echo "  nginx render [api|frontend|files|all]     — Render nginx templates from the repo (default: all)"
-        echo "  site build|publish|deploy                 — Company site: build from landing/, copy to the nginx root, reload"
+        echo "  site                                      — Company site: published from Cloudflare, not from this server"
         echo "  email-status                              — Is the mail channel live at comms?"
         echo "  telegram-login set|clear|status           -- Website sign-in through Telegram: its two keys (never printed)"
         ;;

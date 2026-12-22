@@ -8,13 +8,11 @@
 **Зависимости (читать перед работой):**
 - `AIVIS-Design-Document.md` — Конституция v1.6 (§4.7 "Принципы проверяются на каждом решении")
 - `AIVIS-Backend.md` — Backend ТЗ v3.7
-- `AIVIS-Refactor-Investor-Market-And-Staff.md` v0.7 final (R1, fully implemented)
-- `AIVIS-Refactor-Company-Docs.md` v0.9 final (R2, fully implemented)
 - Документ по observability фронтенда так и не был написан (анонсированный черновик v0.3 планировался после F6); нужен ли он вообще — открытый вопрос.
 - `AIVIS-Financial-System.md` — финансовая логика
 - `AIVIS-State-Machines.md` — переходы статусов
 - `AIVIS-Installment.md` — механика рассрочки
-- `AIVIS-Share-Pool-Refactor.md` — архитектурный референс OptionPool / Product Inventory (✅ closed Sprint 4.4, deployed `b539ee8`)
+- `R1 §n` и `R2 §n` в комментариях — разделы двух завершённых спецификаций рефакторинга; в репозитории их больше нет, они остались в истории git.
 
 ---
 
@@ -107,7 +105,7 @@ interface UserResponse {
 
 ### 2.1. Почему CORS, а не proxy
 
-Кабинет (`aivis.one/app/`) и API (`api.aivis.one`) — разные домены. Запросы идут напрямую на `api.aivis.one` с CORS. Кабинет живёт под префиксом `/app/` (Vite `base`, роутер, nginx контейнера); корень `aivis.one` занимает статический сайт компании (`landing/`). Хоста `app.aivis.one` нет.
+Кабинет (`aivis.one/app/`) и API (`api.aivis.one`) — разные домены. Запросы идут напрямую на `api.aivis.one` с CORS. Кабинет живёт под префиксом `/app/` (Vite `base`, роутер, nginx контейнера); корень `aivis.one` занимает статический сайт компании: он публикуется через Cloudflare, а не с этого сервера. Хоста `app.aivis.one` нет.
 
 Причина: при переходе на микросервисы API Gateway будет за `api.aivis.one`, фронтенд не поменяется.
 
@@ -255,7 +253,7 @@ Browser / Telegram
       │
       ├── /app/*     → frontend:3000 (Vue SPA, префикс сохраняется)
       ├── /login     → 302 /app/login
-      └── /*         → /var/www/aivis-site (статический сайт, `aivis site`)
+      └── /*         → /var/www/aivis-site, если там что-то лежит (сайт компании публикуется через Cloudflare)
 
    Nginx (api.aivis.one)
       │
@@ -2166,8 +2164,6 @@ git log HEAD..origin/main --oneline  # пусто? значит локальны
 - ProductCard.vue получил `align-self: flex-start` вместо magic-number `padding-top: 4px` для выравнивания availability-counter с pack-price line.
 - 2 новых backend теста на `price_per_pack_cents` (round-trip через list + detail) — `tests/test_products_pack_pricing.py`.
 - Регресс fix: `sessionStorage.removeItem('cbs_referral_code')` восстановлен в обоих flow `auth.ts` (был потерян при rewrite в коммите B7).
-
-Детальная спецификация — в `AIVIS-Share-Pool-Refactor.md` (v2.4).
 
 ### TD-F08: F4.2 Polish & Follow-ups
 
