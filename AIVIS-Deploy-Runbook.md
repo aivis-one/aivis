@@ -280,8 +280,10 @@ curl -s -o /dev/null -w '%{http_code}\n' https://aivis.one/
 curl -s -o /dev/null -w '%{http_code}\n' https://aivis.one/app/
 curl -sI https://aivis.one/login | head -3
 ```
-The first should return JSON with `"status":"ok"` (and `"db":"ok"`, `"redis":"ok"`). The next two
-should print `200` — the company site at `/` and the cabinet's HTML at `/app/`. The last shows a
+The first should return JSON with `"status":"ok"` (and `"db":"ok"`, `"redis":"ok"`). The third
+should print `200` — the cabinet's HTML at `/app/`. The second, `/`, is the company site, which is
+published from Cloudflare and not from this server: it prints `200` where Cloudflare serves the site,
+and `403` from a server with nothing in `/var/www/aivis-site`. The last shows a
 `302` with `location: https://aivis.one/app/login`. A request to `https://app.aivis.one` must not answer at all.
 
 **If either HTTPS `curl` above hangs, refuses the connection, or fails TLS — while `sudo certbot
@@ -515,17 +517,19 @@ This is also why this change is delivered by a **reinstall**, not by an update: 
 the network and installs comms lives in the installer, and the installer does not run on a live box
 at all.
 
-**The company site ships with every update.** The frontend step ends with `aivis site deploy`:
-it builds the static site from `landing/` (python3, standard library only), copies it into a
-new release folder (`/var/www/aivis-site-releases/<time>`), writes the response headers nginx sends
-with it (`/etc/nginx/snippets/aivis-site-headers.conf`, taken from the build's own `_headers`), runs
-`nginx -t` (on failure the old headers are put back and nothing changes), flips the symlink
-`/var/www/aivis-site` to the new release in one atomic step and reloads nginx. The previous release
-is kept for rollback (point the symlink back with `ln -sfn` and `mv -T`). It runs in `--frontend-only` mode too, together with the legal-document seed. The legal pages
-themselves are not written into the checkout (`landing/legal/out/` is tracked): the build rebuilds
-them into a temporary folder and refuses, with a plain message, when that differs from `out/`. If the site step fails the
-update stops with a red line and the cabinet stays up. By hand: `aivis site build`,
-`aivis site publish`, `aivis nginx reload`.
+**The company site is not published from this server.** It is published from Cloudflare:
+`aivis update` builds nothing for it, and `aivis site` only says so. A release an earlier version
+published here stays where it is (`/var/www/aivis-site`, a link into `/var/www/aivis-site-releases/`,
+with `/etc/nginx/snippets/aivis-site-headers.conf`), and nginx keeps serving it to what reaches this
+server directly: it is the way back while it stands. `aivis nginx render` creates the folder empty
+where it is missing.
+
+**The first `aivis update` on a server that last ran the version with the site step fails at that
+step, once.** The run executes the copy of the script it started with: the backend and the cabinet are
+built and started, then it prints `The legal pages do not build ...` and `Company site not deployed`
+and stops without recording the deployed commit. The published release is not touched. Run
+`aivis update` again (a full cycle; `--frontend-only` refuses while `backend/` differs from what runs): the
+new script has no site step.
 
 The single most important thing to know once you are past that: **a plain `aivis update` takes the
 whole site offline for the entire run, not just the backend.** `docker compose down` with no service

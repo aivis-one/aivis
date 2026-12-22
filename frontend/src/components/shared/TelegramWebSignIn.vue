@@ -16,7 +16,7 @@
 // lands on TelegramReturnView.
 //
 // The look is the design system's: ds-button--telegram, block, under the
-// screen's own primary button (design-system examples, auth-login).
+// screen's own primary button.
 
 import { onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'

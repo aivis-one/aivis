@@ -15,8 +15,8 @@
 #   7.  Prompt for the secrets only a person has (bot token, Mailgun key,
 #       optional storage root-key overrides)
 #   8.  Write .env once: random passwords (incl. storage secrets) + step 7
-#   9.  Build the company site, configure Nginx (<domain>: site at /, cabinet
-#       at /app/; api.<domain>; files.<domain>)
+#   9.  Configure Nginx (<domain>: cabinet at /app/; api.<domain>;
+#       files.<domain>)
 #   10. Obtain SSL certificates (Let's Encrypt) + auto-renewal cron
 #   11. Assert the host runs no local mail transfer agent
 #   12. Set up the public storage site (files.<domain> -> RustFS S3 API)
@@ -34,8 +34,9 @@
 #   - A registered domain. The installer asks for it first (the apex,
 #     <domain> below) together with the e-mail Let's Encrypt writes to;
 #     every other address is derived from the apex here and nowhere else.
-#     This script manages the apex: the static company site at /, the
-#     cabinet at /app/ (/login redirects into it). There is no app.<domain>.
+#     This script manages the apex: the cabinet at /app/ (/login redirects
+#     into it). The company site at / is published from Cloudflare; this
+#     server builds none. There is no app.<domain>.
 #   - Cloudflare may stay in front of the apex as a proxy (SSL mode
 #     "full"); the origin certificate below is issued for it all the same.
 #   - Records:
@@ -150,7 +151,7 @@ echo -e "${NC}"
 # the apex domain and the e-mail certbot registers with. Everything else
 # is derived from the apex right here:
 #
-#   FRONTEND_DOMAIN  <apex>         company site at /, cabinet under /app/
+#   FRONTEND_DOMAIN  <apex>         cabinet under /app/
 #   API_DOMAIN       api.<apex>     the backend API
 #   FILES_DOMAIN     files.<apex>   the public storage site (presigned links)
 #   MAIL_DOMAIN      mail.<apex>    the Mailgun sending domain; nothing on
@@ -1401,13 +1402,9 @@ section "Nginx Configuration"
 # call runs the exact same rendering code the operator uses later to push
 # template changes, not a copy of it.
 rm -f /etc/nginx/sites-enabled/default
-# The apex block serves the company site from disk and includes the headers
-# generated from its build, so the site is built and published BEFORE the
-# block is rendered (`aivis site`, scripts/aivis-manage.sh).
-"$INSTALL_BASE/repo/scripts/aivis-manage.sh" site build \
-    || error "The company site did not build (see above) -- stopping before nginx is configured."
-"$INSTALL_BASE/repo/scripts/aivis-manage.sh" site publish \
-    || error "The company site could not be published (see above) -- stopping before nginx is configured."
+# The company site is published from Cloudflare, not from this server:
+# nothing is built here. The render creates the apex block's root as an empty
+# folder if it is absent.
 "$INSTALL_BASE/repo/scripts/aivis-manage.sh" nginx render api frontend
 
 # ==============================================================================
@@ -2330,7 +2327,7 @@ echo "║         AIVIS.ONE Installation Complete!         ║"
 echo "╚══════════════════════════════════════════════════╝"
 echo -e "${NC}"
 echo -e "API:           ${CYAN}https://${API_DOMAIN}/health${NC}"
-echo -e "Site:          ${CYAN}https://${FRONTEND_DOMAIN}/${NC}"
+echo -e "Site:          published from Cloudflare, not from this server"
 echo -e "Cabinet:       ${CYAN}https://${FRONTEND_DOMAIN}/app/${NC}  (/login redirects there)"
 echo -e "Files:         ${CYAN}https://${FILES_DOMAIN}/health${NC}  (public storage site)"
 echo ""
